@@ -26,21 +26,38 @@ because Gno has no true randomness. The playable game is the realm's
 
 ## Play it live (Onyx testnet)
 
-- **Realm:** `gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v2`
-- **On gnoweb:** https://onyx.testnets.gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v2
+- **Realm:** `gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3`
+- **On gnoweb:** https://onyx.testnets.gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3
   (dragon sheets at `:dragon/<id>`, hearths at `:wallet/<address>`)
 - **Network:** Onyx testnet, chain ID `onyx-1`, RPC
   `https://rpc.onyx.testnets.gno.land:443`. Get free test GNOT from
   [faucet.gno.land](https://faucet.gno.land).
-- **Deployment evidence:** v2 deploy TX
-  `nTqDAkVdRvKTS/hQp3cTB31FibwIb69/Yq8Fu1ssErs=` (height 1553338). The v1
-  deployment and its GPAS enablement story are recorded in
-  [BUILD-LOG.md](BUILD-LOG.md).
+- **Deployment evidence:** v3 deploy TX
+  `jjcqToPoavCWyPJqk873h70HSm9HOqR99KGYaRxm+rs=` (height 1554701). v3 is
+  the balance-fix release from live playtesting (see below); v2
+  (`nTqDAkVdRvKTS/hQp3cTB31FibwIb69/Yq8Fu1ssErs=`, height 1553338) stays
+  live as legacy. The v1 deployment and its GPAS enablement story are
+  recorded in [BUILD-LOG.md](BUILD-LOG.md).
+
+### v3 balance fix (live playtest, 2026-12-02)
+
+End-to-end playtesting on v2 — every crossing function exercised live,
+including Merge, Transfer, cross-player Duel, Mystery/Normal/Hard
+adventures and equipment burn — found a progression deadlock: wild
+dragons received both a 130–150% stat boost *and* the rarity multiplier,
+making Hard adventures mathematically unwinnable until Ancient rarity,
+while Ancient evolution needs Storm shards that only drop from Hard wins.
+v3 scores wild dragons on stats alone (rarity is the capture reward tier,
+not extra strength), so a geared Wyrm can farm Storm shards and Ancient is
+reachable; Hard stays hard for fresh Hatchlings. v3 also names the +2
+Mystery shards in Mystery win messages and reports the real stat delta
+when training at the rarity cap. Three regression tests cover the fixes
+(21/21 pass).
 
 ### How to play (gnokey)
 
 ```sh
-REALM=gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v2
+REALM=gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3
 REMOTE=https://rpc.onyx.testnets.gno.land:443
 
 # 1. Hatch your free soulbound dragon (name + element: Ember/Frost/Storm/Stone)
@@ -101,8 +118,8 @@ gnokey maketx call -pkgpath $REALM -func Adventure -args 0 -args "Easy" \
 gnowork.toml                  workspace root
 r/dragonhearth/
   dragonhearth.gno            the realm: state, game rules, GRC721 ledger, Render()
-  dragonhearth_test.gno       18 tests (hatch/train/feed/adventure/evolve/merge/duel/gear/bond/render + regressions)
-  gnomod.toml                 module gno.land/r/g1cduf2.../dragonhearth/v2
+  dragonhearth_test.gno       21 tests (hatch/train/feed/adventure/evolve/merge/duel/gear/bond/render + regressions)
+  gnomod.toml                 module gno.land/r/g1cduf2.../dragonhearth/v3
   README.md                   realm-level rules reference
 BUILD-LOG.md                  build diary: facts, test output, deployment evidence
 DEMO.md                       demo video script
@@ -127,7 +144,7 @@ Requires the Gno toolchain (v1.8.0 was used for this project).
 export GNOROOT=$HOME/.gno/src PATH="$HOME/.gno/bin:$PATH"
 cd r/dragonhearth
 gno fmt ./... && gno lint ./... && gno test ./...
-# ok  .  (18/18 tests pass)
+# ok  .  (21/21 tests pass)
 ```
 
 ## Run it locally

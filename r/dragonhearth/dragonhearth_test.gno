@@ -300,6 +300,54 @@ func TestRender(cur realm, t *testing.T) {
 	uassert.Equal(t, "404\n", Render("/nope"))
 }
 
+func TestHardWinnableAtWyrm(cur realm, t *testing.T) {
+	// v3 balance fix: wild rarity must not multiply wild strength (it is the
+	// capture reward tier). A Level 15 Wyrm with an Ember Blade armed beats a
+	// 140% Hard wild, so Storm shards — and Ancient evolution — are reachable.
+	// A Level 1 Hatchling still loses Hard: the tier stays hard early.
+	wyrm := Dragon{Rarity: 2, Level: 15, Power: 85, Speed: 85, Vitality: 85}
+	armed := wyrm
+	armed.Power += equipmentBonus(wyrm)                              // +45
+	wild := Dragon{Rarity: 2, Power: 119, Speed: 119, Vitality: 119} // 140% of 85
+	uassert.True(t, fightScore(armed) > wildFightScore(wild))
+	uassert.Equal(t, int64(476), wildFightScore(wild)) // no rarity multiplier
+	hatchling := Dragon{Rarity: 0, Level: 1, Power: 25, Speed: 25, Vitality: 25}
+	wildLow := Dragon{Rarity: 1, Power: 35, Speed: 35, Vitality: 35} // 140% of 25
+	uassert.True(t, fightScore(hatchling) < wildFightScore(wildLow))
+}
+
+func TestMysteryWinMessage(cur realm, t *testing.T) {
+	// v3 fix: a Mystery win names the +2 Mystery shards it grants. Seeds vary
+	// by caller, so try several fresh players and check every win.
+	wins := 0
+	for i := 0; i < 10; i++ {
+		player := testutils.TestAddress("mystery" + itoa(int64(i)))
+		testing.SetOriginCaller(player)
+		id := Hatch(cross(cur), "Myst", "Storm")
+		res := Adventure(cross(cur), id, "Mystery")
+		if strings.Contains(res, "WIN") {
+			wins++
+			uassert.True(t, strings.Contains(res, "Mystery shards"))
+			uassert.Equal(t, int64(2), getWallet(player).Mystery)
+		}
+	}
+	uassert.True(t, wins > 0)
+}
+
+func TestTrainCapMessage(cur realm, t *testing.T) {
+	// v3 fix: training a capped stat reports the real delta (+0), not +2.
+	nora := testutils.TestAddress("nora")
+	testing.SetOriginCaller(nora)
+	id := Hatch(cross(cur), "Nora", "Ember")
+	d := getDragon(id)
+	d.Power = rarityCap(d.Rarity) // Hatchling cap 50
+	saveDragon(d)
+	res := Train(cross(cur), id, "Power")
+	uassert.True(t, strings.Contains(res, "+0 Power"))
+	uassert.True(t, strings.Contains(res, "cap 50"))
+	uassert.Equal(t, int64(50), getDragon(id).Power)
+}
+
 func itoa(n int64) string {
 	if n == 0 {
 		return "0"

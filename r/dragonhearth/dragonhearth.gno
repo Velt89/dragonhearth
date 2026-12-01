@@ -234,6 +234,17 @@ func fightScore(d Dragon) int64 {
 	return base * rarityMultOf(d.Rarity) / 100
 }
 
+// wildFightScore scores a wild adventure opponent. Wild strength is already
+// set as a percentage of your stats (Easy 50%, Normal 90-100%, Hard
+// 130-150%), so the rarity multiplier is NOT applied again: the wild
+// dragon's rarity is the capture reward tier, not extra strength. Applying
+// both made Hard mathematically unwinnable until Ancient rarity — but
+// Ancient evolution needs Storm shards, which only drop from Hard wins: a
+// progression deadlock found in live playtesting (v3 fix).
+func wildFightScore(d Dragon) int64 {
+	return d.Power*2 + d.Speed + d.Vitality
+}
+
 // equipmentBonus is the stat boost one consumable item gives in a Hard
 // adventure: +15 flat + 2 per Level of the dragon using it. Level 1 -> +17,
 // Level 10 -> +35, Level 20 -> +55, Level 30 -> +75. Scaling keeps gear
@@ -452,22 +463,29 @@ func Train(cur realm, dragonID int64, stat string) string {
 		xp = xp / 2
 	}
 	statCap := rarityCap(d.Rarity)
+	delta := int64(0)
 	switch stat {
 	case "Power":
+		before := d.Power
 		d.Power += 2
-		if d.Power  > statCap {
+		if d.Power > statCap {
 			d.Power = statCap
 		}
+		delta = d.Power - before
 	case "Speed":
+		before := d.Speed
 		d.Speed += 2
-		if d.Speed  > statCap {
+		if d.Speed > statCap {
 			d.Speed = statCap
 		}
+		delta = d.Speed - before
 	case "Vitality":
+		before := d.Vitality
 		d.Vitality += 2
-		if d.Vitality  > statCap {
+		if d.Vitality > statCap {
 			d.Vitality = statCap
 		}
+		delta = d.Vitality - before
 	}
 	d.Hunger -= 10
 	if d.Hunger < 0 {
@@ -477,8 +495,12 @@ func Train(cur realm, dragonID int64, stat string) string {
 	d.LastTrainHeight = height
 	d.TrainsToday++
 	saveDragon(d)
-	return ufmt.Sprintf("Trained %s (+2 %s, +%d XP). Level %d, Hunger %d.",
-		d.Name, stat, xp, d.Level, d.Hunger)
+	capMsg := ""
+	if delta < 2 {
+		capMsg = ufmt.Sprintf(" %s cap %d reached.", stat, statCap)
+	}
+	return ufmt.Sprintf("Trained %s (+%d %s, +%d XP). Level %d, Hunger %d.%s",
+		d.Name, delta, stat, xp, d.Level, d.Hunger, capMsg)
 }
 
 // ClaimFood forages 1 Food per day, free.
@@ -636,6 +658,7 @@ func Duel(cur realm, dragonID int64) string {
 //     Equipment may be used (see UseEquipment).
 //   - Mystery: tier rolled at entry (30% Easy, 40% Normal, 30% Hard), rewards x1.5,
 //     plus 2 Mystery shards. Only place Mystery shards drop.
+//
 // Win captures the wild dragon (unless you are at the 5-dragon cap). Lose:
 // no dragon is lost, only Hunger.
 func Adventure(cur realm, dragonID int64, tier string) string {
@@ -683,7 +706,7 @@ func Adventure(cur realm, dragonID int64, tier string) string {
 		xpReward = 20
 		foodReward = 2
 	} else if resolved == "Hard" {
-		ratio = 130 + roll(seed+4, 21) // 130-150
+		ratio = 130 + roll(seed+4, 21)   // 130-150
 		wildRarity = 1 + roll(seed+5, 2) // Drake or Wyrm
 		shardKind = "Storm"
 		shardN = 4
@@ -742,7 +765,7 @@ func Adventure(cur realm, dragonID int64, tier string) string {
 		ownScore = ownScore * 80 / 100
 	}
 	ownScore = ownScore * (100 + roll(seed+8, 21) - 10) / 100
-	wildScore := fightScore(wild)
+	wildScore := wildFightScore(wild)
 	win := ownScore >= wildScore
 	d.Hunger -= 10
 	if d.Hunger < 0 {
@@ -773,8 +796,10 @@ func Adventure(cur realm, dragonID int64, tier string) string {
 		addGear(&w, item, 1)
 		gearMsg = " Found 1 " + item + "!"
 	}
+	mysteryMsg := ""
 	if tier == "Mystery" {
 		addShard(&w, "Mystery", 2)
+		mysteryMsg = " +2 Mystery shards."
 	}
 	captureMsg := ""
 	if len(dragonsOf(caller)) < maxDragonsPerWallet {
@@ -787,8 +812,8 @@ func Adventure(cur realm, dragonID int64, tier string) string {
 	}
 	saveDragon(d)
 	saveWallet(caller, w)
-	return ufmt.Sprintf("WIN in %s adventure! +%d XP, +%d %s shards, +%d Food.%s%s",
-		resolved, xpReward, shardN, shardKind, foodReward, gearMsg, captureMsg)
+	return ufmt.Sprintf("WIN in %s adventure! +%d XP, +%d %s shards, +%d Food.%s%s%s",
+		resolved, xpReward, shardN, shardKind, foodReward, mysteryMsg, gearMsg, captureMsg)
 }
 
 // UseEquipment arms one consumable item for the dragon's next Hard adventure.
@@ -870,13 +895,13 @@ func Merge(cur realm, id1, id2 int64) int64 {
 	power := (d1.Power+d2.Power)/2 + 5
 	speed := (d1.Speed+d2.Speed)/2 + 5
 	vitality := (d1.Vitality+d2.Vitality)/2 + 5
-	if power  > statCap {
+	if power > statCap {
 		power = statCap
 	}
-	if speed  > statCap {
+	if speed > statCap {
 		speed = statCap
 	}
-	if vitality  > statCap {
+	if vitality > statCap {
 		vitality = statCap
 	}
 	name := "Heir of " + d1.Name
@@ -1011,7 +1036,7 @@ func renderHome() string {
 	}
 	s := "# Dragonhearth\n\n"
 	s += "Hatch a dragon, train and feed it daily, win wild dragons on adventure, evolve and merge it up.\n\n"
-	s += ufmt.Sprintf("**Dragons hatched:** %d | **Total supply (DRGN):** %d\n\n", len(all), Token.TotalSupply())
+	s += ufmt.Sprintf("**Dragons hatched (all time):** %d | **Alive now (DRGN supply):** %d\n\n", TotalDragons(), Token.TotalSupply())
 	s += "## Hall of Ancients — Top 5\n\n"
 	if len(sorted) == 0 {
 		s += "No dragons yet. Hatch the first one!\n\n"

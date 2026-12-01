@@ -114,3 +114,72 @@ were read back from the chain or the test runner, not estimated.
   correctly at `:dragon/0`.
 - Live link:
   https://onyx.testnets.gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v2
+
+## 2026-12-02 — Submission, live playtest, v3 balance fix
+
+- Submitted to Gnome Tavern on DoraHacks: Build 52861
+  (https://dorahacks.io/build/52861), status Under Review. Demo video:
+  https://youtu.be/0ECKimduzs0 (recorded live on v2).
+- End-to-end live playtest on v2 (every crossing function exercised):
+  - Merge(1,2): TX `5K+TexiC+x4t93ijM4wOhjOtqodxeesIYKmE9zpD+G0=` h1554605
+    → Drake #3 "Heir of Wild Storm #1" (P19/S16/V15), burns verified.
+  - Negative paths (simulate-only, all clean panics): Evolve at Lv2
+    ("needs Level 5"), second Hatch ("already hatched"), Transfer of
+    soulbound starter, UseEquipment with no gear, 4th Adventure
+    ("already adventured 3 times today").
+  - Adventure Mystery: TX `7qcE3cJLxPjwwcSbT6eeYzIxrQ3LGPor/rz0z/Bi+w8=`
+    h1554611 → resolved Easy WIN, captured wild Hatchling #4.
+  - Duel: TX `kYnRHbFqee8ZyAePkF+/JsaGZX0LOeznlSGC6y6g6Rk=` h1554613 WIN
+    vs Sparring Phantom; later TX `USVmCjqJ+RIatPqfUO03eVT4N7k4xRuRp90POAcuKYg=`
+    h1554626 WIN vs the transferred Drake (real cross-player opponent),
+    3rd-win +1 Food bonus fired.
+  - Transfer(3 → test wallet): TX `5kfs4bffVSMqLaom2NCGSmnkYC7p4bn+Rs6oHD+VfJ4=`
+    h1554623. Second wallet hatched Pip #5 (TX
+    `vcqnGdGRu2gjxEpeSYEiY+4z7MZlH+AJ+wyEN3dXeuo=` h1554652), Normal
+    adventure WIN with Swift Charm drop + wild Drake capture (TX
+    `swZitrx6Jsb/MziiKzrqoqS7z3d/lr2J6OWGFistrcM=` h1554665), Hard LOSS
+    without gear, then UseEquipment armed the Charm (+17, TX
+    `0zlsb2xlmb45XAJgp4Hhql+74NquQvAnhAXs8Q0JWsg=` h1554672) and the Hard
+    run burned it (TX `KiyEw83e67nj+/KhWOrR9XZNLM1ySLShZnFsPcPayKE=`
+    h1554674, "LOSS in Hard adventure (used Swift Charm)").
+- BUG FOUND (progression deadlock): wild dragons received both a
+  130–150% stat boost and the rarity multiplier in fightScore, making
+  Hard unwinnable until Ancient rarity — while Ancient evolution needs
+  12 Storm shards from Hard wins. Wyrm (cap 90, mult 125) scores ~537
+  with a Blade vs a 140% wild Wyrm at ~595: Ancient was unreachable.
+  Minor: Mystery WIN message omitted its +2 Mystery shards; Train
+  claimed "+2" when the stat was already capped.
+- v3 fix: wildFightScore (stats only, no rarity multiplier — rarity is
+  the capture reward tier), Mystery message names its shards, Train
+  reports the real delta + cap note, home board labels hatched-all-time
+  vs alive supply. 3 regression tests added; `gno fmt` clean,
+  `gno lint` exit 0, `gno test` 21/21 PASS.
+- v3 deploy: TX `jjcqToPoavCWyPJqk873h70HSm9HOqR99KGYaRxm+rs=` h1554701,
+  gas used 59,978,116, max-deposit 20,000,000ugnot, path
+  `gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3`.
+  GPAS enablement + live proof replay recorded below once live.
+- v3 GPAS: enabled and rendering live within minutes of deploy
+  (qrender returned the v3 home board with the new labels).
+- v3 live proof replay (2026-12-02, all OK):
+  - Hatch("Ember","Ember"): TX `zc2Os2+Rzx15Z9K35tmKfN/B84vA/masmLwsj1aQd8s=`
+    h1554784 → DRGN #0 (Hardy).
+  - Train(0,"Power"): TX `SwKxOa5TSP8kJprRzROxz5UjaRIFuCuIs7SK772nzjs=`
+    h1554786 → +2 Power, +15 XP.
+  - ClaimFood: TX `2yt9XyzbKiqHOf22vB4knt3fT0ZitfIIva5oMUOjrj8=` h1554787.
+  - Feed(0): TX `sHWO8AlwHrG1eDuxVse78AjK96B2uaR1i/2j/RL1Kbs=` h1554789.
+  - Adventure Easy ×2: TX `hSyEtuy0AWvUIPzr0ghB1fS8CFqESIWoNkm33BOCz58=`
+    h1554791 and `2686rhtR+w68FKmErTunj/hXnf6/nLswnRpL9C/Dp7s=` h1554793
+    → two wild Hatchlings captured (#1, #2).
+  - Merge(1,2): TX `Krh41I6vKlPxC6Vbml9Du+anzvXQmlqhrqzVRcTxlcw=` h1554795
+    → Drake #3 "Heir of Wild Stone #1".
+  - Duel(0): TX `WUl50++Ow3jTWFM3UmR5d+93CoSyaOAerIt2bCEM7Io=` h1554797
+    WIN vs Sparring Phantom, Ember → Level 2.
+  - Transfer(3 → second wallet): TX `ma+R+NkPJbzT8bcgBB/4DMH627H1+Oys+F9RYln8KKA=`
+    h1554799.
+  - Second wallet Hatch("Pip","Frost"): TX `27J0Bssyl1GHIMphS6IgoitYOtSb2biiNy/SiTs2kgQ=`
+    h1554801 → #4; Duel(4): TX `U1+oVOhdArOAOUN3220YUyw9E3vOGnLoNPkz/ORDah8=`
+    h1554803 → real cross-player duel vs Ember (LOSS, +5 XP).
+  - Live board: "Dragons hatched (all time): 5 | Alive now (DRGN
+    supply): 3" — Ember Lv2 score 114, Pip 110, Drake #3 82.
+- Live link (current):
+  https://onyx.testnets.gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3

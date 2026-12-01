@@ -10,14 +10,14 @@ height + caller address.
 
 ## Play it live (Onyx testnet)
 
-- **Realm:** `gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v2`
-- **On gnoweb:** https://onyx.testnets.gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v2
+- **Realm:** `gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3`
+- **On gnoweb:** https://onyx.testnets.gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3
 - **Network:** Onyx testnet, chain ID `onyx-1`, RPC
   `https://rpc.onyx.testnets.gno.land:443`. Get free test GNOT from
   faucet.gno.land.
 
 ```sh
-gnokey maketx call -pkgpath gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v2 -func Hatch \
+gnokey maketx call -pkgpath gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3 -func Hatch \
   -args "Ember" -args "Ember" \
   -gas-fee 500000ugnot -gas-wanted 20000000 -max-deposit 1000000ugnot \
   -chainid onyx-1 -remote https://rpc.onyx.testnets.gno.land:443 <keyname>
