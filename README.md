@@ -115,8 +115,9 @@ crossing function checks dragon ownership before mutating. There are no
 cross-realm writes. Food, shards and gear are realm balances, not tokens,
 keeping storage small and the submission simple.
 
-**Demo video:** linked from the hackathon submission; script in
-[DEMO.md](DEMO.md).
+**Demo video:** https://youtu.be/0ECKimduzs0 (117s, recorded live on
+Onyx — Hatch → Train → Feed → Adventure WIN → Duel WIN → evolve path);
+script in [DEMO.md](DEMO.md).
 
 ## Run the tests
 
