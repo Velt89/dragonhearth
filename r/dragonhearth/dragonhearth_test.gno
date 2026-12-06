@@ -109,6 +109,34 @@ func TestEvolveFailsWithoutLevel(cur realm, t *testing.T) {
 	})
 }
 
+func TestEvolveSuccess(cur realm, t *testing.T) {
+	// QA 2026-12-07: the suite only covered Evolve failing without Level.
+	// Cover the success path: Level 5 + 5 Ember shards -> Drake, cap 70,
+	// shards deducted, stats kept. (Also proven live on Onyx 2026-12-04,
+	// TX FTWaleu8WhKnTwhmE+HY4R12I42f4d1x/OIAGa7Ap/4=.)
+	eve := testutils.TestAddress("evolver")
+	testing.SetOriginCaller(eve)
+	id := Hatch(cross(cur), "Eve", "Ember")
+	d := getDragon(id)
+	addXP(&d, 500) // Lv1 -> Lv5 (50+100+150+200)
+	uassert.Equal(t, int64(5), d.Level)
+	saveDragon(d)
+	w := getWallet(eve)
+	addShard(&w, "Ember", 5)
+	saveWallet(eve, w)
+	res := Evolve(cross(cur), id)
+	uassert.True(t, strings.Contains(res, "evolved into a Drake"))
+	uassert.True(t, strings.Contains(res, "cap now 70"))
+	after := getDragon(id)
+	uassert.Equal(t, int64(1), after.Rarity) // Drake
+	uassert.Equal(t, d.Power, after.Power)   // stats kept
+	uassert.Equal(t, int64(0), getWallet(eve).Ember)
+	// Next evolve (Wyrm) must now demand Level 10 + Frost shards.
+	urequire.AbortsContains(t, cur, "Level 10", func() {
+		Evolve(cross(cur), id)
+	})
+}
+
 func TestMerge(cur realm, t *testing.T) {
 	frank := testutils.TestAddress("frank")
 	testing.SetOriginCaller(frank)

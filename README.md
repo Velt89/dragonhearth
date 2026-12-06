@@ -52,7 +52,7 @@ not extra strength), so a geared Wyrm can farm Storm shards and Ancient is
 reachable; Hard stays hard for fresh Hatchlings. v3 also names the +2
 Mystery shards in Mystery win messages and reports the real stat delta
 when training at the rarity cap. Three regression tests cover the fixes
-(21/21 pass).
+(22/22 pass).
 
 ### How to play (gnokey)
 
@@ -79,8 +79,10 @@ gnokey maketx call -pkgpath $REALM -func Feed -args 0 \
   -chainid onyx-1 -remote $REMOTE yourkey
 
 # 4. Adventure (3/day): Easy / Normal / Hard / Mystery — win captures the wild dragon
+#    (a winning adventure mints the captured dragon, so give it 60M gas-wanted
+#    and deposit headroom; at 20M the capture mint can run out of gas)
 gnokey maketx call -pkgpath $REALM -func Adventure -args 0 -args "Easy" \
-  -gas-fee 500000ugnot -gas-wanted 20000000 -max-deposit 1000000ugnot \
+  -gas-fee 500000ugnot -gas-wanted 60000000 -max-deposit 3000000ugnot \
   -chainid onyx-1 -remote $REMOTE yourkey
 
 # 5. Evolve at Level 5 + 5 Ember Shards; Merge, Duel, UseEquipment, Transfer
@@ -118,7 +120,7 @@ gnokey maketx call -pkgpath $REALM -func Adventure -args 0 -args "Easy" \
 gnowork.toml                  workspace root
 r/dragonhearth/
   dragonhearth.gno            the realm: state, game rules, GRC721 ledger, Render()
-  dragonhearth_test.gno       21 tests (hatch/train/feed/adventure/evolve/merge/duel/gear/bond/render + regressions)
+  dragonhearth_test.gno       22 tests (hatch/train/feed/adventure/evolve/merge/duel/gear/bond/render + regressions)
   gnomod.toml                 module gno.land/r/g1cduf2.../dragonhearth/v3
   README.md                   realm-level rules reference
 BUILD-LOG.md                  build diary: facts, test output, deployment evidence
@@ -144,7 +146,7 @@ Requires the Gno toolchain (v1.8.0 was used for this project).
 export GNOROOT=$HOME/.gno/src PATH="$HOME/.gno/bin:$PATH"
 cd r/dragonhearth
 gno fmt ./... && gno lint ./... && gno test ./...
-# ok  .  (21/21 tests pass)
+# ok  .  (22/22 tests pass)
 ```
 
 ## Run it locally
