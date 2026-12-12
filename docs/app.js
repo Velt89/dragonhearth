@@ -401,6 +401,7 @@ if (typeof document !== 'undefined') {
     // after broadcast (tx lands, page never hears back). Record at click;
     // roll back only on an explicit failure response.
     recordLocalSuccess(func, args, null, state.height);
+    renderActions(); // show the optimistic counter immediately
     const beforeSnap = snapshot();
     let settled = false;
     const poller = setInterval(async () => {
@@ -413,7 +414,9 @@ if (typeof document !== 'undefined') {
       }
     }, 6000);
     try {
-      await Promise.race([ensureNetwork(), new Promise(r => setTimeout(r, 20000))]);
+      // No ensureNetwork here: in Kiwi+Adena, GetNetwork opens the wallet home
+      // screen as a detour before every approval. DoContract's networkInfo
+      // already carries the target chain and prompts a switch if needed.
       const params = buildDoContractParams(state.connected, state.net, func, args);
       const doTimeout = (typeof window !== 'undefined' && window.__DH_DO_TIMEOUT) || 50000;
       const resp = await Promise.race([
