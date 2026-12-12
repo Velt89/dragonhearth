@@ -302,6 +302,9 @@ if (typeof document !== 'undefined') {
   function dailyKey() { return 'daily2:' + state.net.key + ':' + (state.connected || ''); }
   function freshDaily(day) { return { day: day, trains: {}, lastTrain: {}, duels: 0, advs: 0, forage: false, armed: null, duelWins: 0 }; }
   function daily() {
+    // Day not loaded yet: never create/migrate/reset a record against day 0 —
+    // the real day arriving later would wipe it (wallet can load before status).
+    if (!state.day) return LS.get(dailyKey(), null) || freshDaily(0);
     let d = LS.get(dailyKey(), null);
     if (!d) {
       // Migrate any legacy day-keyed records for today/yesterday, merging maxes.
@@ -324,7 +327,7 @@ if (typeof document !== 'undefined') {
     }
     return d;
   }
-  function saveDaily(d) { if (state.day > 0) d.day = state.day; LS.set(dailyKey(), d); }
+  function saveDaily(d) { if (!state.day) return; d.day = state.day; LS.set(dailyKey(), d); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function shortAddr(a) { return a ? a.slice(0, 8) + '…' + a.slice(-4) : ''; }
   function isMine() { return state.connected && state.viewAddr === state.connected; }
@@ -340,6 +343,83 @@ if (typeof document !== 'undefined') {
     const colors = { Ember: '#ff7a3c', Frost: '#7dd3fc', Storm: '#c4b5fd', Stone: '#a8a29e' };
     const c = colors[el] || '#ffb03c';
     return '<svg viewBox="0 0 64 64" aria-hidden="true"><path fill="' + c + '" d="M32 6c2 4 6 6 10 6-2 2-3 4-3 7 6 2 10 8 10 15 0 10-8 18-17 18S15 44 15 34c0-7 4-13 10-15 0-3-1-5-3-7 4 0 8-2 10-6z"/><circle cx="26" cy="32" r="2.6" fill="#160e08"/><circle cx="38" cy="32" r="2.6" fill="#160e08"/><path fill="#160e08" d="M28 42c2 1.6 6 1.6 8 0l-1.4 4h-5.2z"/><path fill="' + c + '" opacity=".55" d="M14 26c-4-2-7-6-8-11 4 1 8 4 10 8zM50 26c4-2 7-6 8-11-4 1-8 4-10 8z"/></svg>';
+  }
+
+  /* ----- art (assets/ generated 2026-12-13, page-only) ----- */
+  const ART_ELEMENTS = ['Ember', 'Frost', 'Storm', 'Stone', 'Mystery'];
+  // Art ships as data URIs in assets.js (GitHub MCP push is text-only);
+  // relative assets/ paths remain the fallback for local serving.
+  function artUrl(path) { return (typeof window !== 'undefined' && window.DH_ART && window.DH_ART[path]) || path; }
+  function dragonArt(el) { return artUrl('assets/dragon-' + (ART_ELEMENTS.indexOf(el) >= 0 ? el.toLowerCase() : 'mystery') + '.webp'); }
+  const ITEM_ART = { 'Food': 'item-food', 'Ember': 'item-shard-ember', 'Frost': 'item-shard-frost', 'Storm': 'item-shard-storm',
+    'Mystery': 'item-shard-mystery', 'Ember Blade': 'item-blade', 'Frost Shield': 'item-shield', 'Swift Charm': 'item-charm' };
+  function itemArt(name) { return artUrl('assets/' + (ITEM_ART[name] || 'item-food') + '.webp'); }
+  function invItem(label, art, count) {
+    return '<div class="invitem' + (count > 0 ? '' : ' zero') + '"><img loading="lazy" src="' + art + '" alt="' + esc(label) + '">' +
+      '<span class="n">' + esc(label) + '</span><b>' + count + '</b></div>';
+  }
+  /* Result panel: a persistent modal for Duel/Adventure outcomes, so the
+     result is readable after Adena closes — not only a transient toast. */
+  function showResult(opts) {
+    const outcome = opts.outcome || 'neutral';
+    $('#modalbox').innerHTML = '<div class="result">' +
+      (opts.element ? '<img class="hero" src="' + dragonArt(opts.element) + '" alt="' + esc(opts.element) + ' dragon">' : '') +
+      '<div class="outcome ' + outcome + '">' + esc(opts.title) + '</div>' +
+      (opts.text ? '<div class="ret">' + esc(opts.text) + '</div>' : '') +
+      (opts.note ? '<p class="small muted">' + esc(opts.note) + '</p>' : '') +
+      (opts.tx ? '<p class="tx">TX <a target="_blank" rel="noopener" href="' + esc(opts.txUrl || '#') + '">' + esc(opts.tx) + '</a></p>' : '') +
+      '<div class="row" style="justify-content:center;margin-top:10px"><button class="btn primary" id="resultclose">Back to hearth</button></div></div>';
+    $('#modal').classList.add('open');
+    $('#resultclose').onclick = () => $('#modal').classList.remove('open');
+  }
+  function outcomeOf(retText) {
+    if (!retText) return 'neutral';
+    if (/^WIN\b|\bWIN\b|won|captured/i.test(retText)) return 'win';
+    if (/^LOSS\b|\bLOSS\b|lost|defeated/i.test(retText)) return 'loss';
+    return 'neutral';
+  }
+  function dragonById(id) { return state.myDragons.find(x => String(x.id) === String(id)) || null; }
+  function captureBefore(func, args) {
+    const dr = (func === 'Duel' || func === 'Adventure') ? dragonById(args[0]) : null;
+    return { element: dr ? dr.element : null, name: dr ? dr.name : null,
+      xp: dr ? dr.xp : null, level: dr ? dr.level : null,
+      dragons: state.myDragons.length, food: state.inventory ? state.inventory.food : null,
+      shards: state.inventory ? JSON.stringify(state.inventory.shards) : null };
+  }
+  function describeDelta(func, args, before) {
+    // Lost-Adena-response path: infer the result from observed chain state.
+    const dr = dragonById(args[0]);
+    const bits = [];
+    let outcome = 'neutral';
+    if (dr && before.xp != null) {
+      const dxp = (dr.level > before.level) ? null : dr.xp - before.xp;
+      if (dxp != null && dxp > 0) bits.push('+' + dxp + ' XP');
+      if (dr.level > before.level) bits.push('leveled up to Lv' + dr.level);
+      if (func === 'Duel' && dxp != null) outcome = dxp >= 15 ? 'win' : 'loss'; // win +20 XP, loss +5 XP
+    }
+    if (func === 'Adventure') {
+      if (state.myDragons.length > before.dragons) { bits.push('captured a wild dragon — see your hearth'); outcome = 'win'; }
+      if (state.inventory && before.food != null && state.inventory.food !== before.food)
+        bits.push('Food ' + before.food + ' → ' + state.inventory.food);
+    }
+    return { outcome, text: bits.length ? bits.join(' · ') : null };
+  }
+  function resultPanelFor(func, args, before, retText, hash, txUrl, confirmedOnly) {
+    if (func !== 'Duel' && func !== 'Adventure') return;
+    const label = func === 'Duel' ? 'Duel' : 'Adventure ' + args[1];
+    if (!confirmedOnly) {
+      const oc = outcomeOf(retText);
+      showResult({ element: before.element,
+        title: oc === 'win' ? '🏆 ' + label + ' — WIN!' : oc === 'loss' ? label + ' — LOSS' : label + ' result',
+        outcome: oc, text: retText || null, tx: hash, txUrl });
+    } else {
+      const d = describeDelta(func, args, before);
+      showResult({ element: before.element,
+        title: d.outcome === 'win' ? '🏆 ' + label + ' — WIN!' : d.outcome === 'loss' ? label + ' — LOSS' : label + ' confirmed on-chain',
+        outcome: d.outcome, text: d.text,
+        note: 'Adena did not return the result text, so this is read from your dragon’s on-chain state after the transaction. Full detail is on the dragon card.',
+        tx: hash, txUrl });
+    }
   }
 
   /* ----- Adena ----- */
@@ -403,6 +483,7 @@ if (typeof document !== 'undefined') {
     recordLocalSuccess(func, args, null, state.height);
     renderActions(); // show the optimistic counter immediately
     const beforeSnap = snapshot();
+    const beforeState = captureBefore(func, args);
     let settled = false;
     const poller = setInterval(async () => {
       if (settled || !state.pending) { clearInterval(poller); return; }
@@ -411,6 +492,7 @@ if (typeof document !== 'undefined') {
         settled = true; clearInterval(poller);
         state.pending = false; renderActions();
         toast(label + ' confirmed on-chain.');
+        resultPanelFor(func, args, beforeState, null, '', null, true);
       }
     }, 6000);
     try {
@@ -428,7 +510,7 @@ if (typeof document !== 'undefined') {
           settled = true;
           toast('No response from Adena — checking the chain for your ' + label + '…');
           refreshUntilChanged().then(() => {
-            if (snapshot() !== beforeSnap) toast(label + ' confirmed on-chain.');
+            if (snapshot() !== beforeSnap) { toast(label + ' confirmed on-chain.'); resultPanelFor(func, args, beforeState, null, '', null, true); }
             else toast(label + ': no on-chain change seen yet — tap Refresh in a moment.', { err: true });
           }).catch(() => {});
         }
@@ -453,7 +535,9 @@ if (typeof document !== 'undefined') {
       let msg = label + ' succeeded.';
       if (ret && ret.type === 'string') msg = ret.value;
       else if (ret && ret.type === 'int') msg = label + ' done (returned ' + ret.value + ').';
-      toast(msg, { tx: hash, txUrl: state.net.explorerTx ? state.net.explorerTx + hash : state.net.gnoweb + '/r/' + state.net.pkg.slice(9) });
+      const txUrl = state.net.explorerTx ? state.net.explorerTx + hash : state.net.gnoweb + '/r/' + state.net.pkg.slice(9);
+      toast(msg, { tx: hash, txUrl });
+      resultPanelFor(func, args, beforeState, ret && ret.type === 'string' ? ret.value : null, hash, txUrl, false);
       // Unlock the UI as soon as the tx commits; state refresh runs in background.
       state.pending = false; renderActions();
       if (func === 'Train') {
@@ -652,15 +736,17 @@ if (typeof document !== 'undefined') {
     if (mine) h += '<button class="btn ember" id="claimfood" ' + (d.forage || state.pending ? 'disabled' : '') + '>' + (d.forage ? 'Food foraged today ✓' : 'ClaimFood — forage 1 Food') + '</button>';
     h += '</div>';
     if (inv) {
-      h += '<div class="chips" style="margin-top:10px">' +
-        '<span class="chip">🍖 Food <b>' + inv.food + '</b></span>' +
-        '<span class="chip">Ember shards <b>' + inv.shards.Ember + '</b></span>' +
-        '<span class="chip">Frost <b>' + inv.shards.Frost + '</b></span>' +
-        '<span class="chip">Storm <b>' + inv.shards.Storm + '</b></span>' +
-        '<span class="chip">Mystery <b>' + inv.shards.Mystery + '</b></span>' +
-        '<span class="chip">⚔ Ember Blade <b>' + inv.gear['Ember Blade'] + '</b></span>' +
-        '<span class="chip">🛡 Frost Shield <b>' + inv.gear['Frost Shield'] + '</b></span>' +
-        '<span class="chip">✦ Swift Charm <b>' + inv.gear['Swift Charm'] + '</b></span>' +
+      h += '<div class="invgrid">' +
+        invItem('Food', itemArt('Food'), inv.food) +
+        invItem('Ember shard', itemArt('Ember'), inv.shards.Ember) +
+        invItem('Frost shard', itemArt('Frost'), inv.shards.Frost) +
+        invItem('Storm shard', itemArt('Storm'), inv.shards.Storm) +
+        invItem('Mystery shard', itemArt('Mystery'), inv.shards.Mystery) +
+        invItem('Ember Blade', itemArt('Ember Blade'), inv.gear['Ember Blade']) +
+        invItem('Frost Shield', itemArt('Frost Shield'), inv.gear['Frost Shield']) +
+        invItem('Swift Charm', itemArt('Swift Charm'), inv.gear['Swift Charm']) +
+        '</div>' +
+        '<div class="chips" style="margin-top:10px">' +
         '<span class="chip">Duels today <b>' + d.duels + '/3</b></span>' +
         '<span class="chip">Adventures today <b>' + d.advs + '/3</b></span></div>';
     }
@@ -688,11 +774,12 @@ if (typeof document !== 'undefined') {
     const cdLeft = Math.max(0, TRAIN_COOLDOWN - (state.height - lastTrain));
     const armed = d.armed && String(d.armed.dragonId) === String(dr.id);
     const xpPct = dr.xpNext ? Math.min(100, dr.xp * 100 / dr.xpNext) : 100;
-    let h = '<div class="card dragon" data-id="' + dr.id + '"><div class="head">' +
-      '<div class="avatar el-' + esc(dr.element) + '">' + dragonSvg(dr.element) + '</div><div>' +
+    let h = '<div class="card dragon r' + Math.max(0, rarityIndex(dr.rarity)) + '" data-id="' + dr.id + '">' +
+      '<div class="dragon-art"><img loading="lazy" src="' + dragonArt(dr.element) + '" alt="' + esc(dr.element) + ' dragon ' + esc(dr.name) + '">' +
+      '<span class="stage">' + esc(dr.rarity) + ' · ' + esc(dr.element) + '</span></div><div class="head"><div>' +
       '<p class="dname">' + esc(dr.name) + ' <span class="muted">#' + dr.id + '</span></p>' +
       '<div class="dsub"><span class="badge rarity">' + esc(dr.rarity) + '</span> ' + esc(dr.element) + ' · ' + esc(dr.trait) +
-      (dr.soulbound ? ' <span class="badge soul">soulbound</span>' : '') + (armed ? ' <span class="badge armed">armed: ' + esc(d.armed.item) + '</span>' : '') + '</div>' +
+      (dr.soulbound ? ' <span class="badge soul">soulbound</span>' : '') + (armed ? ' <span class="badge armed"><img src="' + itemArt(d.armed.item) + '" alt="">armed: ' + esc(d.armed.item) + '</span>' : '') + '</div>' +
       '<div class="dsub">Lv' + dr.level + ' · score ' + fightScore(dr) + ' · Bond ' + (dr.bond || 0) + ' · streak ' + (dr.streak || 0) + 'd</div></div></div>';
     h += '<div class="bars"><div class="barlabel"><span>XP</span><span>' + (dr.xpNext ? dr.xp + ' / ' + dr.xpNext : 'MAX LEVEL') + '</span></div>' +
       '<div class="bar"><i style="width:' + xpPct + '%"></i></div>' +
@@ -788,10 +875,10 @@ if (typeof document !== 'undefined') {
     }
     $('#boardmeta').textContent = 'Dragons hatched (all time): ' + home.hatched + ' · Alive now (DRGN supply): ' + home.alive;
     $('#hall').innerHTML = home.hall.length ? '<table><tr><th>#</th><th>Dragon</th><th>Rarity</th><th>Lv</th><th>Score</th><th>Owner</th></tr>' +
-      home.hall.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td>' + x.rank + '</td><td><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + x.level + '</td><td class="score">' + x.score + '</td><td class="addr">' + esc(shortAddr(x.owner)) + '</td></tr>').join('') + '</table>'
+      home.hall.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td>' + x.rank + '</td><td><img class="thumb" loading="lazy" src="' + dragonArt(x.element) + '" alt="' + esc(x.element) + ' dragon"><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + x.level + '</td><td class="score">' + x.score + '</td><td class="addr">' + esc(shortAddr(x.owner)) + '</td></tr>').join('') + '</table>'
       : '<p class="muted">No dragons yet — hatch the first one!</p>';
     $('#alldragons').innerHTML = state.allDragons.length ? '<table><tr><th>Dragon</th><th>Rarity</th><th>Trait</th><th>Lv</th><th>P/S/V</th><th>Score</th></tr>' +
-      state.allDragons.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + esc(x.trait) + '</td><td>' + x.level + '</td><td>' + x.power + '/' + x.speed + '/' + x.vitality + '</td><td class="score">' + fightScore(x) + '</td></tr>').join('') + '</table>'
+      state.allDragons.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td><img class="thumb" loading="lazy" src="' + dragonArt(x.element) + '" alt="' + esc(x.element) + ' dragon"><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + esc(x.trait) + '</td><td>' + x.level + '</td><td>' + x.power + '/' + x.speed + '/' + x.vitality + '</td><td class="score">' + fightScore(x) + '</td></tr>').join('') + '</table>'
       : '<p class="muted">None yet.</p>';
     document.querySelectorAll('[data-dragon]').forEach(tr => { tr.onclick = () => showDragon(+tr.dataset.dragon); });
   }
@@ -800,7 +887,9 @@ if (typeof document !== 'undefined') {
       const sheet = parseDragonSheet(await qrender(state.net.rpc, state.net.pkg, 'dragon/' + id));
       if (!sheet) { toast('Dragon #' + id + ' not found (it may have been merged away).', { err: true }); return; }
       const ev = evolveInfo(sheet, sheet.inventory);
-      $('#modalbox').innerHTML = '<div class="head" style="display:flex;gap:12px;align-items:center"><div class="avatar el-' + esc(sheet.element) + '">' + dragonSvg(sheet.element) + '</div>' +
+      $('#modalbox').innerHTML = '<div class="dragon-art"><img src="' + dragonArt(sheet.element) + '" alt="' + esc(sheet.element) + ' dragon ' + esc(sheet.name) + '">' +
+        '<span class="stage">' + esc(sheet.rarity) + ' · ' + esc(sheet.element) + '</span></div>' +
+        '<div class="head" style="display:flex;gap:12px;align-items:center">' +
         '<div><p class="dname">' + esc(sheet.name) + ' <span class="muted">#' + sheet.id + '</span></p><div class="dsub">' + esc(sheet.rarity) + ' ' + esc(sheet.element) + ' · ' + esc(sheet.trait) + (sheet.soulbound ? ' · soulbound' : '') + '</div></div></div>' +
         '<p>Lv' + sheet.level + ' · P' + sheet.power + '/S' + sheet.speed + '/V' + sheet.vitality + ' (cap ' + sheet.cap + ') · Hunger ' + sheet.hunger + ' · Growth ' + sheet.growth + ' · Bond ' + sheet.bond + ' · streak ' + sheet.streak + 'd · score ' + fightScore(sheet) + '</p>' +
         (ev.maxed ? '<p>Mythic — highest rarity.</p>' : '<p>Next evolve: ' + ev.to + ' at Lv' + ev.needLevel + ' + ' + ev.needShards + ' ' + ev.kind + ' shards (has Lv' + sheet.level + ', ' + ev.haveShards + ').</p>') +
@@ -842,6 +931,9 @@ if (typeof document !== 'undefined') {
       await loadWallet(a); renderAll();
     };
     $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal').classList.remove('open'); });
+    const bannerEl = document.querySelector('header.bannerart');
+    if (bannerEl && window.DH_ART && window.DH_ART['assets/banner.webp'])
+      bannerEl.style.backgroundImage = 'linear-gradient(180deg,rgba(22,14,8,.25),rgba(22,14,8,.88)),url("' + window.DH_ART['assets/banner.webp'] + '")';
     // Render the shell immediately; never block first paint on RPC health.
     renderAll();
     refreshAll();
