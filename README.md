@@ -7,7 +7,7 @@ in one Gno realm.**
 
 Built for the **Gnome Tavern Hackathon** (Gno.land) on DoraHacks.
 
-Every testnet wallet hatches one free soulbound Hatchling (a canonical
+Every wallet hatches one free soulbound Hatchling (a canonical
 GRC721 `DRGN` token), names it, and rolls a trait from block height. The
 daily loop is the hearth ritual: train three times a day, claim daily
 forage and feed, and adventure up to three times a day across four tiers —
@@ -21,17 +21,26 @@ dies — losing costs Hunger and time, never the pet.
 
 Everything is deterministic and on-chain: hatch stats, wild strength,
 Mystery rolls and duel outcomes derive from block height + caller address,
-because Gno has no true randomness. The playable game is the realm's
-`Render()` on gnoweb — no custom frontend, no backend, no off-chain state.
+because Gno has no true randomness. Play it in the browser with an Adena
+wallet, or directly through the realm's `Render()` + Actions on gnoweb —
+no backend, no off-chain game state.
 
-## Play it live (Onyx testnet)
+## Play it live (Gno.land mainnet)
 
-- **Realm:** `gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3`
-- **On gnoweb:** https://onyx.testnets.gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3
+- **Web play (Adena wallet):** https://velt89.github.io/dragonhearth/
+- **Realm:** `gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth`
+- **On gnoweb:** https://gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth
   (dragon sheets at `:dragon/<id>`, hearths at `:wallet/<address>`)
-- **Network:** Onyx testnet, chain ID `onyx-1`, RPC
-  `https://rpc.onyx.testnets.gno.land:443`. Get free test GNOT from
-  [faucet.gno.land](https://faucet.gno.land).
+- **Network:** Gno.land mainnet, chain ID `gnoland-1`, RPC
+  `https://rpc.gno.land:443`. Mainnet deploy TX
+  `L8V4r3R9TLeMsXB7E8nrNjdRbqwlLhVJIb7RufJ80UI=` (height 2216064),
+  GPAS-enabled and play-proven live (Hatch/ClaimFood/Feed/Train/
+  Adventure-capture/Duel) on 2026-12-12.
+- **Origin (Onyx testnet v3):**
+  `gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3` —
+  https://onyx.testnets.gno.land/r/g1cduf2hpkm8tu5gmz8t53u9l980w697m3af4j75/dragonhearth/v3
+  (chain ID `onyx-1`; free test GNOT from
+  [faucet.gno.land](https://faucet.gno.land)).
 - **Deployment evidence:** v3 deploy TX
   `jjcqToPoavCWyPJqk873h70HSm9HOqR99KGYaRxm+rs=` (height 1554701). v3 is
   the balance-fix release from live playtesting (see below); v2
