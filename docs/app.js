@@ -36,7 +36,7 @@ const BLOCKS_PER_DAY = 17280, TRAIN_COOLDOWN = 50;
 const GAS_FEE = 1000000;               // ugnot (matches proven gnokey calls)
 const GAS_WANTED = 20000000;           // ordinary calls
 const GAS_WANTED_ADVENTURE = 60000000; // adventure win/capture path needs ~20.3M
-const MAX_DEPOSIT = '1000000ugnot';    // Hatch storage deposit measured 648,400ugnot
+const MAX_DEPOSIT = '2000000ugnot';    // fresh-wallet mainnet Hatch needs 1,046,000ugnot (10,460 bytes, Adena sim 2026-12-12); ceiling only — actual charge is usage-based
 
 /* ---------------- RPC layer ---------------- */
 function b64encode(str) {
