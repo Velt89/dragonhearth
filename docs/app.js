@@ -33,9 +33,12 @@ const ELEMENTS = ['Ember', 'Frost', 'Storm', 'Stone'];
 const ELEMENT_STAT = { Ember: 'Power', Storm: 'Speed', Frost: 'Vitality', Stone: 'Vitality' };
 const GEAR = ['Ember Blade', 'Frost Shield', 'Swift Charm'];
 const BLOCKS_PER_DAY = 17280, TRAIN_COOLDOWN = 50;
-const GAS_FEE = 1000000;               // ugnot (matches proven gnokey calls)
-const GAS_WANTED = 20000000;           // ordinary calls
-const GAS_WANTED_ADVENTURE = 60000000; // adventure win/capture path needs ~20.3M
+// Chain floor is 1ugnot/1000gas and the full offered fee is charged (verified
+// on mainnet 2026-12-12: Train at fee 20,000 landed, fee 2,000 rejected
+// InsufficientFeeError). So offer exactly wanted/1000: ~0.02 GNOT per action.
+const GAS_WANTED = 20000000;           // ordinary calls (Train/Feed use ~7M)
+const GAS_WANTED_ADVENTURE = 30000000; // adventure win/capture path needs ~20.3M
+function gasFeeFor(wanted) { return Math.ceil(wanted / 1000); }
 const MAX_DEPOSIT = '2000000ugnot';    // fresh-wallet mainnet Hatch needs 1,046,000ugnot (10,460 bytes, Adena sim 2026-12-12); ceiling only — actual charge is usage-based
 
 /* ---------------- RPC layer ---------------- */
@@ -215,10 +218,11 @@ function buildCallMessage(caller, pkg, func, args) {
   };
 }
 function buildDoContractParams(caller, net, func, args) {
+  const wanted = func === 'Adventure' ? GAS_WANTED_ADVENTURE : GAS_WANTED;
   return {
     messages: [buildCallMessage(caller, net.pkg, func, args)],
-    gasFee: GAS_FEE,
-    gasWanted: func === 'Adventure' ? GAS_WANTED_ADVENTURE : GAS_WANTED,
+    gasFee: gasFeeFor(wanted),
+    gasWanted: wanted,
     memo: 'Dragonhearth',
     networkInfo: { chainId: net.chainId, rpcUrl: net.rpc },
   };
