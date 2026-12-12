@@ -360,6 +360,12 @@ if (typeof document !== 'undefined') {
     if (!state.connected) { toast('Connect Adena first.', { err: true }); return; }
     if (state.meta[state.net.key] && state.meta[state.net.key].status !== 'live') { toast('This realm is still enabling on ' + state.net.label + ' — play on Onyx for now.', { err: true }); return; }
     const a = adena(); if (!a) { toast('Adena not detected.', { err: true }); return; }
+    if (func === 'Train') {
+      const d = daily();
+      const cdLeft = Math.max(0, TRAIN_COOLDOWN - (state.height - (d.lastTrain[args[0]] || 0)));
+      if ((d.trains[args[0]] || 0) >= 3) { toast('This dragon already trained 3 times today.', { err: true }); return; }
+      if (cdLeft > 0 && (d.lastTrain[args[0]] || 0) > 0) { toast('Training cooldown: ~' + cdLeft + ' blocks (~' + Math.ceil(cdLeft * state.blockSecs) + 's) left.', { err: true }); return; }
+    }
     state.pending = true; renderActions();
     try {
       await ensureNetwork();
@@ -392,6 +398,7 @@ if (typeof document !== 'undefined') {
   }
   function syncFromPanic(func, args, msg) {
     const d = daily();
+    if (/training cooldown/.test(msg)) d.lastTrain[args[0]] = state.height; // restart local cooldown from now
     if (/already trained 3 times/.test(msg)) d.trains[args[0]] = 3;
     if (/already dueled 3 times/.test(msg)) d.duels = 3;
     if (/already adventured 3 times/.test(msg)) d.advs = 3;
@@ -400,7 +407,7 @@ if (typeof document !== 'undefined') {
   }
   function recordLocalSuccess(func, args, ret, height) {
     const d = daily();
-    const h = parseInt(height, 10) || state.height;
+    const h = Math.max(parseInt(height, 10) || 0, state.height);
     if (func === 'Train') { d.trains[args[0]] = (d.trains[args[0]] || 0) + 1; d.lastTrain[args[0]] = h; }
     if (func === 'Duel') { d.duels++; if (ret && /^WIN/.test(ret.value)) d.duelWins++; }
     if (func === 'Adventure') { d.advs++; if (d.armed && String(d.armed.dragonId) === String(args[0]) && (args[1] === 'Hard' || args[1] === 'Mystery')) d.armed = null; }
@@ -769,11 +776,12 @@ if (typeof document !== 'undefined') {
       } catch (e) {}
     }
     setInterval(async () => {
+      if (document.hidden || refreshing) return;
       try {
         const st = await chainStatus(state.net.rpc);
         const newDay = Math.floor(st.height / BLOCKS_PER_DAY);
         if (newDay !== state.day) { state.height = st.height; state.day = newDay; refreshAll(); }
-        else { state.height = st.height; renderHeader(); }
+        else { state.height = st.height; renderHeader(); renderHearth(); } // keeps cooldown countdown live
       } catch (e) {}
     }, 15000);
   });
