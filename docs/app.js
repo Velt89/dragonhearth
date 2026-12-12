@@ -544,7 +544,7 @@ if (typeof document !== 'undefined') {
       let msg = label + ' succeeded.';
       if (ret && ret.type === 'string') msg = ret.value;
       else if (ret && ret.type === 'int') msg = label + ' done (returned ' + ret.value + ').';
-      const txUrl = state.net.explorerTx ? state.net.explorerTx + hash : state.net.gnoweb + '/r/' + state.net.pkg.slice(9);
+      const txUrl = state.net.explorerTx ? state.net.explorerTx + hash : state.net.gnoweb + '/' + state.net.pkg.slice(9);
       toast(msg, { tx: hash, txUrl });
       resultPanelFor(func, args, beforeState, ret && ret.type === 'string' ? ret.value : null, hash, txUrl, false);
       // Unlock the UI as soon as the tx commits; state refresh runs in background.
@@ -904,7 +904,7 @@ if (typeof document !== 'undefined') {
         (ev.maxed ? '<p>Mythic — highest rarity.</p>' : '<p>Next evolve: ' + ev.to + ' at Lv' + ev.needLevel + ' + ' + ev.needShards + ' ' + ev.kind + ' shards (has Lv' + sheet.level + ', ' + ev.haveShards + ').</p>') +
         '<p class="small muted">Owner <span class="addr">' + esc(sheet.owner) + '</span></p>' +
         '<div class="row"><button class="btn small" id="viewowner">View owner hearth</button>' +
-        '<a class="btn small" target="_blank" rel="noopener" href="' + state.net.gnoweb + '/r/' + state.net.pkg.slice(9) + ':dragon/' + sheet.id + '">Open on gnoweb</a>' +
+        '<a class="btn small" target="_blank" rel="noopener" href="' + state.net.gnoweb + '/' + state.net.pkg.slice(9) + ':dragon/' + sheet.id + '">Open on gnoweb</a>' +
         '<button class="btn small" id="modalclose">Close</button></div>';
       $('#modal').classList.add('open');
       $('#modalclose').onclick = () => $('#modal').classList.remove('open');
@@ -918,7 +918,7 @@ if (typeof document !== 'undefined') {
     renderHearth();
     renderBoards();
     $('#realm-links').innerHTML =
-      '<a target="_blank" rel="noopener" href="' + state.net.gnoweb + '/r/' + state.net.pkg.slice(9) + '">Realm on gnoweb</a> · ' +
+      '<a target="_blank" rel="noopener" href="' + state.net.gnoweb + '/' + state.net.pkg.slice(9) + '">Realm on gnoweb</a> · ' +
       '<a target="_blank" rel="noopener" href="https://github.com/Velt89/dragonhearth">GitHub repo</a> · ' +
       '<a target="_blank" rel="noopener" href="https://dorahacks.io/build/52861">DoraHacks Build 52861</a>' +
       (state.net.faucet ? ' · <a target="_blank" rel="noopener" href="' + state.net.faucet + '">Testnet faucet</a>' : '');
