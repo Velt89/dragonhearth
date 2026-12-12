@@ -436,7 +436,10 @@ if (typeof document !== 'undefined') {
       }
       if (resp.status !== 'success') {
         const msg = adenaErrorText(resp);
-        rollbackLocal(func, args);
+        // A rejection in Adena usually follows its simulation error sheet
+        // (already trained/foraged/capped) — the optimistic counter is then
+        // closer to chain truth than rolling back. Other failures roll back.
+        if (!/TRANSACTION_REJECTED|rejected|cancel/i.test(String(resp.type || '') + ' ' + msg)) rollbackLocal(func, args);
         syncFromPanic(func, args, msg);
         toast(label + ' failed: ' + msg, { err: true });
         return;
