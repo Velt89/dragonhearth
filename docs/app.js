@@ -47,15 +47,40 @@ function b64decode(b64) {
   if (typeof Buffer !== 'undefined') return Buffer.from(b64, 'base64').toString('utf8');
   return decodeURIComponent(escape(atob(b64)));
 }
+let SIGNAL_OK = (() => { try { return typeof AbortController !== 'undefined' && typeof AbortSignal !== 'undefined' && (new AbortController()).signal instanceof AbortSignal; } catch (e) { return false; } })();
 async function rpcCall(rpcUrl, method, params) {
-  const res = await fetch(rpcUrl, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-  });
-  if (!res.ok) throw new Error('RPC HTTP ' + res.status);
-  const json = await res.json();
-  if (json.error) throw new Error('RPC error: ' + (json.error.message || JSON.stringify(json.error)));
-  return json.result;
+  // Hard timeout + one retry: a hung RPC must never freeze the page on "Loading…".
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const opts = {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      };
+      let res;
+      if (SIGNAL_OK) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 10000);
+        try { res = await fetch(rpcUrl, Object.assign({}, opts, { signal: ctl.signal })); }
+        finally { clearTimeout(timer); }
+      } else {
+        res = await Promise.race([
+          fetch(rpcUrl, opts),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('RPC timeout (10s)')), 10000)),
+        ]);
+      }
+      if (!res.ok) throw new Error('RPC HTTP ' + res.status);
+      const json = await res.json();
+      if (json.error) throw new Error('RPC error: ' + (json.error.message || JSON.stringify(json.error)));
+      return json.result;
+    } catch (e) {
+      // Cross-realm signal mismatch (some embedded webviews): disable signals, retry plain.
+      if (e && e.name === 'TypeError' && /signal/i.test(e.message || '')) { SIGNAL_OK = false; attempt--; continue; }
+      lastErr = (e && e.name === 'AbortError') ? new Error('RPC timeout (10s)') : e;
+      if (attempt === 0) await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+  throw lastErr;
 }
 async function abciQuery(rpcUrl, path, dataStr) {
   const result = await rpcCall(rpcUrl, 'abci_query', { path, data: b64encode(dataStr) });
@@ -257,10 +282,10 @@ if (typeof module !== 'undefined' && module.exports) {
 if (typeof document !== 'undefined') {
   const $ = (s, el) => (el || document).querySelector(s);
   const state = {
-    net: NETWORKS.onyx, meta: {}, height: 0, day: 0, blockSecs: 3.3,
+    net: NETWORKS.mainnet, meta: {}, height: 0, day: 0, blockSecs: 3.3,
     home: null, connected: null, balance: null, viewAddr: null,
     inventory: null, myDragons: [], allDragons: [], pending: false,
-    mergeSel: new Set(), sheetCache: {},
+    mergeSel: new Set(), sheetCache: {}, loadError: null,
   };
   const LS = {
     get(k, d) { try { const v = localStorage.getItem('dh:' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
@@ -379,9 +404,10 @@ if (typeof document !== 'undefined') {
 
   /* ----- data loading ----- */
   async function loadMeta() {
-    for (const k of Object.keys(NETWORKS)) {
+    // Parallel: one dead RPC must not block the other network's meta.
+    await Promise.all(Object.keys(NETWORKS).map(async k => {
       try { state.meta[k] = await qpkgmeta(NETWORKS[k].rpc, NETWORKS[k].pkg); } catch (e) { state.meta[k] = null; }
-    }
+    }));
   }
   async function loadBoards() {
     const text = await qrender(state.net.rpc, state.net.pkg, '');
@@ -410,14 +436,20 @@ if (typeof document !== 'undefined') {
     state.myDragons.forEach(d => { state.sheetCache[d.id] = d; });
   }
   async function refreshAll() {
+    // Each part loads independently: a dead RPC degrades one section, never the page.
+    renderHeader();
+    let firstErr = null;
     try {
       const st = await chainStatus(state.net.rpc);
       state.height = st.height; state.day = Math.floor(st.height / BLOCKS_PER_DAY);
-      await loadBoards();
-      if (state.viewAddr) await loadWallet(state.viewAddr);
-      renderAll();
-    } catch (e) {
-      toast('Could not load chain data: ' + e.message, { err: true });
+    } catch (e) { firstErr = firstErr || e; }
+    try { await loadBoards(); } catch (e) { firstErr = firstErr || e; }
+    if (state.viewAddr) { try { await loadWallet(state.viewAddr); } catch (e) { firstErr = firstErr || e; } }
+    state.loadError = firstErr ? firstErr.message : null;
+    renderAll();
+    if (firstErr) {
+      toast('Could not load chain data: ' + firstErr.message + ' — retrying shortly.', { err: true });
+      setTimeout(() => { refreshAll().catch(() => {}); }, 8000);
     }
   }
   function snapshot() { return JSON.stringify([state.home, state.inventory, state.myDragons]); }
@@ -443,8 +475,10 @@ if (typeof document !== 'undefined') {
     $('#net-onyx').classList.toggle('active', state.net.key === 'onyx');
     $('#net-mainnet').classList.toggle('active', state.net.key === 'mainnet');
     const meta = state.meta[state.net.key];
-    $('#chainmeta').innerHTML = '<b>' + esc(state.net.label) + '</b> · block ' + state.height.toLocaleString() +
-      ' · game day ' + state.day + (meta ? ' · realm ' + esc(meta.status) : '');
+    $('#chainmeta').innerHTML = state.height > 0
+      ? '<b>' + esc(state.net.label) + '</b> · block ' + state.height.toLocaleString() +
+        ' · game day ' + state.day + (meta ? ' · realm ' + esc(meta.status) : '')
+      : '<b>' + esc(state.net.label) + '</b> · ' + (state.loadError ? 'RPC unreachable (' + esc(state.loadError) + ') — auto-retrying, or tap Refresh' : 'connecting…');
     const cb = $('#connectbtn');
     if (state.connected) {
       cb.textContent = 'Connected';
@@ -627,7 +661,13 @@ if (typeof document !== 'undefined') {
   }
   function renderBoards() {
     const home = state.home;
-    if (!home) return;
+    if (!home) {
+      const msg = state.loadError
+        ? '<p class="muted">Chain data unavailable right now (' + esc(state.loadError) + '). Auto-retrying — or tap Refresh. If this network stays down, try the other one above.</p>'
+        : '<p class="muted">Loading…</p>';
+      $('#hall').innerHTML = msg; $('#alldragons').innerHTML = msg;
+      return;
+    }
     $('#boardmeta').textContent = 'Dragons hatched (all time): ' + home.hatched + ' · Alive now (DRGN supply): ' + home.alive;
     $('#hall').innerHTML = home.hall.length ? '<table><tr><th>#</th><th>Dragon</th><th>Rarity</th><th>Lv</th><th>Score</th><th>Owner</th></tr>' +
       home.hall.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td>' + x.rank + '</td><td><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + x.level + '</td><td class="score">' + x.score + '</td><td class="addr">' + esc(shortAddr(x.owner)) + '</td></tr>').join('') + '</table>'
@@ -684,10 +724,16 @@ if (typeof document !== 'undefined') {
       await loadWallet(a); renderAll();
     };
     $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal').classList.remove('open'); });
-    await loadMeta();
-    // Default: mainnet when its realm is live (judges review mainnet), else Onyx.
-    state.net = (state.meta.mainnet && state.meta.mainnet.status === 'live') ? NETWORKS.mainnet : NETWORKS.onyx;
-    await refreshAll();
+    // Render the shell immediately; never block first paint on RPC health.
+    renderAll();
+    refreshAll();
+    loadMeta().then(() => {
+      // Default stays mainnet (judges review mainnet); only fall back to Onyx
+      // if mainnet meta actually loaded and says the realm is not live.
+      if (state.meta.mainnet && state.meta.mainnet.status !== 'live' && state.net.key === 'mainnet') {
+        state.net = NETWORKS.onyx; refreshAll();
+      } else renderHeader();
+    });
     // Silent reconnect if Adena already trusts this site.
     const a = await waitAdena(1200);
     if (a) {
