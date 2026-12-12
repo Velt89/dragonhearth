@@ -369,17 +369,20 @@ if (typeof document !== 'undefined') {
       refreshAll();
     } catch (e) { toast('Connect failed: ' + e.message, { err: true }); }
   }
+  let verifiedChainId = null; // avoid re-opening Adena UI on every action
   async function ensureNetwork() {
     const a = adena(); if (!a) return;
+    if (verifiedChainId === state.net.chainId) return;
     try {
       const net = await a.GetNetwork();
-      if (net.status === 'success' && net.data.chainId === state.net.chainId) return;
+      if (net.status === 'success' && net.data.chainId === state.net.chainId) { verifiedChainId = state.net.chainId; return; }
       let sw = await a.SwitchNetwork(state.net.chainId);
       if (sw.status !== 'success' && sw.type === 'UNADDED_NETWORK') {
         const add = await a.AddNetwork({ chainId: state.net.chainId, chainName: state.net.label, rpcUrl: state.net.rpc });
         if (add.status === 'success') sw = await a.SwitchNetwork(state.net.chainId);
       }
-      if (sw.status !== 'success' && sw.type !== 'REDUNDANT_CHANGE_REQUEST') toast('Network switch: ' + adenaErrorText(sw), { err: true });
+      if (sw.status === 'success' || sw.type === 'REDUNDANT_CHANGE_REQUEST') verifiedChainId = state.net.chainId;
+      else toast('Network switch: ' + adenaErrorText(sw), { err: true });
     } catch (e) { /* networkInfo in DoContract also switches */ }
   }
   async function doCall(func, args, label) {
@@ -394,12 +397,43 @@ if (typeof document !== 'undefined') {
       if (cdLeft > 0 && (d.lastTrain[args[0]] || 0) > 0) { toast('Training cooldown: ~' + cdLeft + ' blocks (~' + Math.ceil(cdLeft * state.blockSecs) + 's) left.', { err: true }); return; }
     }
     state.pending = true; renderActions();
+    // Optimistic counters: Adena-in-Kiwi can lose the DoContract response
+    // after broadcast (tx lands, page never hears back). Record at click;
+    // roll back only on an explicit failure response.
+    recordLocalSuccess(func, args, null, state.height);
+    const beforeSnap = snapshot();
+    let settled = false;
+    const poller = setInterval(async () => {
+      if (settled || !state.pending) { clearInterval(poller); return; }
+      await refreshAll();
+      if (!settled && state.pending && snapshot() !== beforeSnap) {
+        settled = true; clearInterval(poller);
+        state.pending = false; renderActions();
+        toast(label + ' confirmed on-chain.');
+      }
+    }, 6000);
     try {
-      await ensureNetwork();
+      await Promise.race([ensureNetwork(), new Promise(r => setTimeout(r, 20000))]);
       const params = buildDoContractParams(state.connected, state.net, func, args);
-      const resp = await a.DoContract(params);
+      const doTimeout = (typeof window !== 'undefined' && window.__DH_DO_TIMEOUT) || 50000;
+      const resp = await Promise.race([
+        a.DoContract(params),
+        new Promise(r => setTimeout(() => r({ __timeout: true }), doTimeout)),
+      ]);
+      if (resp && resp.__timeout) {
+        if (!settled) {
+          settled = true;
+          toast('No response from Adena — checking the chain for your ' + label + '…');
+          refreshUntilChanged().then(() => {
+            if (snapshot() !== beforeSnap) toast(label + ' confirmed on-chain.');
+            else toast(label + ': no on-chain change seen yet — tap Refresh in a moment.', { err: true });
+          }).catch(() => {});
+        }
+        return;
+      }
       if (resp.status !== 'success') {
         const msg = adenaErrorText(resp);
+        rollbackLocal(func, args);
         syncFromPanic(func, args, msg);
         toast(label + ' failed: ' + msg, { err: true });
         return;
@@ -408,7 +442,8 @@ if (typeof document !== 'undefined') {
       const hash = data.hash || '';
       const deliver = data.deliver_tx || data.deliverTx;
       const ret = parseTxReturn(deliver);
-      recordLocalSuccess(func, args, ret, data.height);
+      if (func === 'Duel' && ret && /^WIN/.test(ret.value)) { const d = daily(); d.duelWins++; saveDaily(d); }
+      if (func === 'Train' && data.height) { const d = daily(); d.lastTrain[args[0]] = Math.max(d.lastTrain[args[0]] || 0, parseInt(data.height, 10) || 0); saveDaily(d); }
       let msg = label + ' succeeded.';
       if (ret && ret.type === 'string') msg = ret.value;
       else if (ret && ret.type === 'int') msg = label + ' done (returned ' + ret.value + ').';
@@ -427,11 +462,22 @@ if (typeof document !== 'undefined') {
       }
       refreshUntilChanged().catch(() => {});
     } catch (e) {
+      rollbackLocal(func, args);
       toast(label + ' failed: ' + e.message, { err: true });
     } finally {
+      settled = true; clearInterval(poller);
       state.pending = false;
       try { renderActions(); } catch (e2) {}
     }
+  }
+  function rollbackLocal(func, args) {
+    const d = daily();
+    if (func === 'Train') d.trains[args[0]] = Math.max(0, (d.trains[args[0]] || 0) - 1);
+    if (func === 'Duel') d.duels = Math.max(0, d.duels - 1);
+    if (func === 'Adventure') d.advs = Math.max(0, d.advs - 1);
+    if (func === 'ClaimFood') d.forage = false;
+    if (func === 'UseEquipment') d.armed = null;
+    saveDaily(d);
   }
   function syncFromPanic(func, args, msg) {
     const d = daily();
