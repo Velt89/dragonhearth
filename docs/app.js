@@ -295,9 +295,36 @@ if (typeof document !== 'undefined') {
     get(k, d) { try { const v = localStorage.getItem('dh:' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('dh:' + k, JSON.stringify(v)); } catch (e) {} },
   };
-  function dailyKey() { return state.net.key + ':' + (state.connected || '') + ':' + state.day; }
-  function daily() { return LS.get(dailyKey(), { trains: {}, lastTrain: {}, duels: 0, advs: 0, forage: false, armed: null, duelWins: 0 }); }
-  function saveDaily(d) { LS.set(dailyKey(), d); }
+  // Daily counters live under a STABLE key (net+addr); the game day is stored
+  // inside the record. (Day-in-key lost counters whenever state.day was stale
+  // at record time.) On day change, counters reset but lastTrain/armed persist
+  // (cooldown and armed gear are block/state based, not day based).
+  function dailyKey() { return 'daily2:' + state.net.key + ':' + (state.connected || ''); }
+  function freshDaily(day) { return { day: day, trains: {}, lastTrain: {}, duels: 0, advs: 0, forage: false, armed: null, duelWins: 0 }; }
+  function daily() {
+    let d = LS.get(dailyKey(), null);
+    if (!d) {
+      // Migrate any legacy day-keyed records for today/yesterday, merging maxes.
+      d = freshDaily(state.day);
+      for (const day of [state.day, state.day - 1, 0]) {
+        const old = LS.get(state.net.key + ':' + (state.connected || '') + ':' + day, null);
+        if (!old) continue;
+        for (const id of Object.keys(old.trains || {})) d.trains[id] = Math.max(d.trains[id] || 0, old.trains[id]);
+        for (const id of Object.keys(old.lastTrain || {})) d.lastTrain[id] = Math.max(d.lastTrain[id] || 0, old.lastTrain[id]);
+        d.duels = Math.max(d.duels, old.duels || 0); d.advs = Math.max(d.advs, old.advs || 0);
+        d.forage = d.forage || !!old.forage; d.armed = d.armed || old.armed || null;
+        d.duelWins = Math.max(d.duelWins, old.duelWins || 0);
+      }
+      LS.set(dailyKey(), d);
+    }
+    if (state.day > 0 && d.day !== state.day) {
+      const keep = { lastTrain: d.lastTrain || {}, armed: d.armed || null };
+      d = freshDaily(state.day); d.lastTrain = keep.lastTrain; d.armed = keep.armed;
+      LS.set(dailyKey(), d);
+    }
+    return d;
+  }
+  function saveDaily(d) { if (state.day > 0) d.day = state.day; LS.set(dailyKey(), d); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function shortAddr(a) { return a ? a.slice(0, 8) + '…' + a.slice(-4) : ''; }
   function isMine() { return state.connected && state.viewAddr === state.connected; }
@@ -388,6 +415,16 @@ if (typeof document !== 'undefined') {
       toast(msg, { tx: hash, txUrl: state.net.explorerTx ? state.net.explorerTx + hash : state.net.gnoweb + '/r/' + state.net.pkg.slice(9) });
       // Unlock the UI as soon as the tx commits; state refresh runs in background.
       state.pending = false; renderActions();
+      if (func === 'Train') {
+        // Anchor the cooldown to a fresh chain height (>= tx height) so the
+        // local timer can never run ahead of the realm's.
+        chainStatus(state.net.rpc).then(st => {
+          state.height = st.height;
+          const d = daily();
+          d.lastTrain[args[0]] = Math.max(d.lastTrain[args[0]] || 0, st.height);
+          saveDaily(d); renderHearth();
+        }).catch(() => {});
+      }
       refreshUntilChanged().catch(() => {});
     } catch (e) {
       toast(label + ' failed: ' + e.message, { err: true });
