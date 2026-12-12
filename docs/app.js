@@ -350,7 +350,16 @@ if (typeof document !== 'undefined') {
   // Art ships as data URIs in assets.js (GitHub MCP push is text-only);
   // relative assets/ paths remain the fallback for local serving.
   function artUrl(path) { return (typeof window !== 'undefined' && window.DH_ART && window.DH_ART[path]) || path; }
-  function dragonArt(el) { return artUrl('assets/dragon-' + (ART_ELEMENTS.indexOf(el) >= 0 ? el.toLowerCase() : 'mystery') + '.webp'); }
+  const ART_STAGES = ['Hatchling', 'Drake', 'Wyrm', 'Ancient', 'Mythic'];
+  function dragonArt(el, stage) {
+    const e = ART_ELEMENTS.indexOf(el) >= 0 ? el.toLowerCase() : 'mystery';
+    const st = ART_STAGES.indexOf(stage) >= 0 ? stage.toLowerCase() : 'hatchling';
+    const path = 'assets/dragon-' + e + '-' + st + '.webp';
+    // Fall back to the element Hatchling art if a stage asset is missing.
+    if (typeof window !== 'undefined' && window.DH_ART && !window.DH_ART[path])
+      return artUrl('assets/dragon-' + e + '-hatchling.webp');
+    return artUrl(path);
+  }
   const ITEM_ART = { 'Food': 'item-food', 'Ember': 'item-shard-ember', 'Frost': 'item-shard-frost', 'Storm': 'item-shard-storm',
     'Mystery': 'item-shard-mystery', 'Ember Blade': 'item-blade', 'Frost Shield': 'item-shield', 'Swift Charm': 'item-charm' };
   function itemArt(name) { return artUrl('assets/' + (ITEM_ART[name] || 'item-food') + '.webp'); }
@@ -363,7 +372,7 @@ if (typeof document !== 'undefined') {
   function showResult(opts) {
     const outcome = opts.outcome || 'neutral';
     $('#modalbox').innerHTML = '<div class="result">' +
-      (opts.element ? '<img class="hero" src="' + dragonArt(opts.element) + '" alt="' + esc(opts.element) + ' dragon">' : '') +
+      (opts.element ? '<img class="hero" src="' + dragonArt(opts.element, opts.stage) + '" alt="' + esc(opts.element) + ' dragon">' : '') +
       '<div class="outcome ' + outcome + '">' + esc(opts.title) + '</div>' +
       (opts.text ? '<div class="ret">' + esc(opts.text) + '</div>' : '') +
       (opts.note ? '<p class="small muted">' + esc(opts.note) + '</p>' : '') +
@@ -381,7 +390,7 @@ if (typeof document !== 'undefined') {
   function dragonById(id) { return state.myDragons.find(x => String(x.id) === String(id)) || null; }
   function captureBefore(func, args) {
     const dr = (func === 'Duel' || func === 'Adventure') ? dragonById(args[0]) : null;
-    return { element: dr ? dr.element : null, name: dr ? dr.name : null,
+    return { element: dr ? dr.element : null, stage: dr ? dr.rarity : null, name: dr ? dr.name : null,
       xp: dr ? dr.xp : null, level: dr ? dr.level : null,
       dragons: state.myDragons.length, food: state.inventory ? state.inventory.food : null,
       shards: state.inventory ? JSON.stringify(state.inventory.shards) : null };
@@ -409,12 +418,12 @@ if (typeof document !== 'undefined') {
     const label = func === 'Duel' ? 'Duel' : 'Adventure ' + args[1];
     if (!confirmedOnly) {
       const oc = outcomeOf(retText);
-      showResult({ element: before.element,
+      showResult({ element: before.element, stage: before.stage,
         title: oc === 'win' ? '🏆 ' + label + ' — WIN!' : oc === 'loss' ? label + ' — LOSS' : label + ' result',
         outcome: oc, text: retText || null, tx: hash, txUrl });
     } else {
       const d = describeDelta(func, args, before);
-      showResult({ element: before.element,
+      showResult({ element: before.element, stage: before.stage,
         title: d.outcome === 'win' ? '🏆 ' + label + ' — WIN!' : d.outcome === 'loss' ? label + ' — LOSS' : label + ' confirmed on-chain',
         outcome: d.outcome, text: d.text,
         note: 'Adena did not return the result text, so this is read from your dragon’s on-chain state after the transaction. Full detail is on the dragon card.',
@@ -775,7 +784,7 @@ if (typeof document !== 'undefined') {
     const armed = d.armed && String(d.armed.dragonId) === String(dr.id);
     const xpPct = dr.xpNext ? Math.min(100, dr.xp * 100 / dr.xpNext) : 100;
     let h = '<div class="card dragon r' + Math.max(0, rarityIndex(dr.rarity)) + '" data-id="' + dr.id + '">' +
-      '<div class="dragon-art"><img loading="lazy" src="' + dragonArt(dr.element) + '" alt="' + esc(dr.element) + ' dragon ' + esc(dr.name) + '">' +
+      '<div class="dragon-art"><img loading="lazy" src="' + dragonArt(dr.element, dr.rarity) + '" alt="' + esc(dr.element) + ' dragon ' + esc(dr.name) + '">' +
       '<span class="stage">' + esc(dr.rarity) + ' · ' + esc(dr.element) + '</span></div><div class="head"><div>' +
       '<p class="dname">' + esc(dr.name) + ' <span class="muted">#' + dr.id + '</span></p>' +
       '<div class="dsub"><span class="badge rarity">' + esc(dr.rarity) + '</span> ' + esc(dr.element) + ' · ' + esc(dr.trait) +
@@ -875,10 +884,10 @@ if (typeof document !== 'undefined') {
     }
     $('#boardmeta').textContent = 'Dragons hatched (all time): ' + home.hatched + ' · Alive now (DRGN supply): ' + home.alive;
     $('#hall').innerHTML = home.hall.length ? '<table><tr><th>#</th><th>Dragon</th><th>Rarity</th><th>Lv</th><th>Score</th><th>Owner</th></tr>' +
-      home.hall.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td>' + x.rank + '</td><td><img class="thumb" loading="lazy" src="' + dragonArt(x.element) + '" alt="' + esc(x.element) + ' dragon"><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + x.level + '</td><td class="score">' + x.score + '</td><td class="addr">' + esc(shortAddr(x.owner)) + '</td></tr>').join('') + '</table>'
+      home.hall.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td>' + x.rank + '</td><td><img class="thumb" loading="lazy" src="' + dragonArt(x.element, x.rarity) + '" alt="' + esc(x.element) + ' dragon"><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + x.level + '</td><td class="score">' + x.score + '</td><td class="addr">' + esc(shortAddr(x.owner)) + '</td></tr>').join('') + '</table>'
       : '<p class="muted">No dragons yet — hatch the first one!</p>';
     $('#alldragons').innerHTML = state.allDragons.length ? '<table><tr><th>Dragon</th><th>Rarity</th><th>Trait</th><th>Lv</th><th>P/S/V</th><th>Score</th></tr>' +
-      state.allDragons.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td><img class="thumb" loading="lazy" src="' + dragonArt(x.element) + '" alt="' + esc(x.element) + ' dragon"><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + esc(x.trait) + '</td><td>' + x.level + '</td><td>' + x.power + '/' + x.speed + '/' + x.vitality + '</td><td class="score">' + fightScore(x) + '</td></tr>').join('') + '</table>'
+      state.allDragons.map(x => '<tr class="clickable" data-dragon="' + x.id + '"><td><img class="thumb" loading="lazy" src="' + dragonArt(x.element, x.rarity) + '" alt="' + esc(x.element) + ' dragon"><b>' + esc(x.name) + '</b> <span class="muted">#' + x.id + '</span></td><td>' + esc(x.rarity) + ' ' + esc(x.element) + '</td><td>' + esc(x.trait) + '</td><td>' + x.level + '</td><td>' + x.power + '/' + x.speed + '/' + x.vitality + '</td><td class="score">' + fightScore(x) + '</td></tr>').join('') + '</table>'
       : '<p class="muted">None yet.</p>';
     document.querySelectorAll('[data-dragon]').forEach(tr => { tr.onclick = () => showDragon(+tr.dataset.dragon); });
   }
@@ -887,7 +896,7 @@ if (typeof document !== 'undefined') {
       const sheet = parseDragonSheet(await qrender(state.net.rpc, state.net.pkg, 'dragon/' + id));
       if (!sheet) { toast('Dragon #' + id + ' not found (it may have been merged away).', { err: true }); return; }
       const ev = evolveInfo(sheet, sheet.inventory);
-      $('#modalbox').innerHTML = '<div class="dragon-art"><img src="' + dragonArt(sheet.element) + '" alt="' + esc(sheet.element) + ' dragon ' + esc(sheet.name) + '">' +
+      $('#modalbox').innerHTML = '<div class="dragon-art"><img src="' + dragonArt(sheet.element, sheet.rarity) + '" alt="' + esc(sheet.element) + ' dragon ' + esc(sheet.name) + '">' +
         '<span class="stage">' + esc(sheet.rarity) + ' · ' + esc(sheet.element) + '</span></div>' +
         '<div class="head" style="display:flex;gap:12px;align-items:center">' +
         '<div><p class="dname">' + esc(sheet.name) + ' <span class="muted">#' + sheet.id + '</span></p><div class="dsub">' + esc(sheet.rarity) + ' ' + esc(sheet.element) + ' · ' + esc(sheet.trait) + (sheet.soulbound ? ' · soulbound' : '') + '</div></div></div>' +
