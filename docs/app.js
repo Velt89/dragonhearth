@@ -356,7 +356,7 @@ if (typeof document !== 'undefined') {
     } catch (e) { /* networkInfo in DoContract also switches */ }
   }
   async function doCall(func, args, label) {
-    if (state.pending) return;
+    if (state.pending) { toast('Still working on the last action — one moment…'); return; }
     if (!state.connected) { toast('Connect Adena first.', { err: true }); return; }
     if (state.meta[state.net.key] && state.meta[state.net.key].status !== 'live') { toast('This realm is still enabling on ' + state.net.label + ' — play on Onyx for now.', { err: true }); return; }
     const a = adena(); if (!a) { toast('Adena not detected.', { err: true }); return; }
@@ -380,11 +380,14 @@ if (typeof document !== 'undefined') {
       if (ret && ret.type === 'string') msg = ret.value;
       else if (ret && ret.type === 'int') msg = label + ' done (returned ' + ret.value + ').';
       toast(msg, { tx: hash, txUrl: state.net.explorerTx ? state.net.explorerTx + hash : state.net.gnoweb + '/r/' + state.net.pkg.slice(9) });
-      await refreshUntilChanged();
+      // Unlock the UI as soon as the tx commits; state refresh runs in background.
+      state.pending = false; renderActions();
+      refreshUntilChanged().catch(() => {});
     } catch (e) {
       toast(label + ' failed: ' + e.message, { err: true });
     } finally {
-      state.pending = false; renderActions();
+      state.pending = false;
+      try { renderActions(); } catch (e2) {}
     }
   }
   function syncFromPanic(func, args, msg) {
@@ -439,32 +442,47 @@ if (typeof document !== 'undefined') {
     state.myDragons = sheets.filter(Boolean);
     state.myDragons.forEach(d => { state.sheetCache[d.id] = d; });
   }
+  let refreshing = false, refreshQueued = false;
   async function refreshAll() {
-    // Each part loads independently: a dead RPC degrades one section, never the page.
-    renderHeader();
-    let firstErr = null;
+    // Reentrancy-safe: overlapping refresh requests collapse into one extra pass.
+    if (refreshing) { refreshQueued = true; return; }
+    refreshing = true;
+    const rb = $('#refreshbtn');
+    if (rb) { rb.disabled = true; rb.textContent = 'Refreshing…'; }
     try {
-      const st = await chainStatus(state.net.rpc);
-      state.height = st.height; state.day = Math.floor(st.height / BLOCKS_PER_DAY);
-    } catch (e) { firstErr = firstErr || e; }
-    try { await loadBoards(); } catch (e) { firstErr = firstErr || e; }
-    if (state.viewAddr) { try { await loadWallet(state.viewAddr); } catch (e) { firstErr = firstErr || e; } }
-    state.loadError = firstErr ? firstErr.message : null;
-    renderAll();
-    if (firstErr) {
-      toast('Could not load chain data: ' + firstErr.message + ' — retrying shortly.', { err: true });
-      setTimeout(() => { refreshAll().catch(() => {}); }, 8000);
+      // Each part loads independently and renders as it lands: a slow or dead
+      // RPC degrades one section, never the page, and never blocks buttons.
+      renderHeader();
+      let firstErr = null;
+      const jobs = [
+        chainStatus(state.net.rpc).then(st => { state.height = st.height; state.day = Math.floor(st.height / BLOCKS_PER_DAY); renderHeader(); }).catch(e => { firstErr = firstErr || e; }),
+        loadBoards().then(() => renderBoards()).catch(e => { firstErr = firstErr || e; }),
+      ];
+      if (state.viewAddr) jobs.push(loadWallet(state.viewAddr).then(() => { renderHearth(); renderHeader(); }).catch(e => { firstErr = firstErr || e; }));
+      await Promise.all(jobs);
+      state.loadError = firstErr ? firstErr.message : null;
+      renderAll();
+      if (firstErr && !state.loadErrorShown) {
+        state.loadErrorShown = true;
+        toast('Could not load chain data: ' + firstErr.message + ' — auto-retrying.', { err: true });
+        setTimeout(() => { refreshAll().catch(() => {}); }, 8000);
+      }
+      if (!firstErr) state.loadErrorShown = false;
+    } finally {
+      refreshing = false;
+      if (rb) { rb.disabled = false; rb.textContent = '↻ Refresh'; }
+      if (refreshQueued) { refreshQueued = false; refreshAll().catch(() => {}); }
     }
   }
   function snapshot() { return JSON.stringify([state.home, state.inventory, state.myDragons]); }
   async function refreshUntilChanged() {
     // DoContract resolves on commit, so state normally reflects immediately;
-    // poll briefly to absorb RPC lag, then move on.
+    // poll briefly to absorb RPC lag, then move on. Never blocks the UI.
     const before = snapshot();
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       await refreshAll();
       if (snapshot() !== before) return;
-      await new Promise(r => setTimeout(r, 2000));
+      await new Promise(r => setTimeout(r, 2500));
     }
   }
 
